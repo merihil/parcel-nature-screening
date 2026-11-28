@@ -4,13 +4,21 @@ from nature_screening.db.connection import get_engine
 
 
 def get_natura_overlap(property_id: str) -> dict:
+    """
+    overlap_ha is the area of the union of the overlapping pieces, not their
+    sum: one site can be stored as both an SAC and an SPA row with the same
+    geometry, and summing counted that area twice.
+
+    Each Natura area is clipped to the parcel before the union, so the union
+    only handles parcel-sized pieces instead of whole Natura areas (the
+    largest have over a million vertices).
+    """
+
     query = text("""
         SELECT
             COALESCE(
-                SUM(
-                    ST_Area(
-                        ST_Intersection(p.geom, nf.geom)
-                    )
+                ST_Area(
+                    ST_Union(ST_Intersection(p.geom, nf.geom))
                 ) / 10000.0,
                 0
             ) AS overlap_ha,
@@ -54,11 +62,14 @@ def get_nearest_natura_distance(property_id: str) -> dict:
             nf.feature_subtype,
             ST_Distance(p.geom, nf.geom) AS distance_m
         FROM core.parcels p
-        JOIN core.nature_features nf
-        ON nf.feature_type = 'natura'
+        CROSS JOIN LATERAL (
+            SELECT name, feature_subtype, geom
+            FROM core.nature_features
+            WHERE feature_type = 'natura'
+            ORDER BY geom <-> p.geom
+            LIMIT 1
+        ) nf
         WHERE p.property_id = :property_id
-        ORDER BY p.geom <-> nf.geom
-        LIMIT 1
         """)
 
     engine = get_engine()

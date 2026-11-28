@@ -2,11 +2,13 @@ import geopandas as gpd
 import pandas as pd
 
 from nature_screening.config import settings
-from nature_screening.db.write import delete_source_rows, write_gdf_to_postgis
+from nature_screening.db.write import delete_source_rows, upsert_gdf_to_postgis
 from nature_screening.geo.normalize import ensure_valid_multipolygons, pick_column
 from nature_screening.geo.wfs import fetch_wfs_layer
 
 # Importing Natura 2000 features
+
+SOURCE_NAME = "syke_natura2000"
 
 
 def normalize_natura_gdf(
@@ -18,19 +20,32 @@ def normalize_natura_gdf(
         ["nimisuomi", "NIMISUOMI", "nimi", "name"],
     )
 
+    # SYKE's WFS returns the site code (e.g. FI0100005) as "naturatunnus";
+    # "naturatunn" is the 10-character name the same field gets in shapefiles.
     id_column = pick_column(
         gdf,
-        ["naturatunn", "NATURATUNN", "sitecode", "SITECODE"],
+        ["naturatunnus", "NATURATUNNUS", "naturatunn", "NATURATUNN", "sitecode", "SITECODE"],
     )
+
+    # The site code is the upsert key: without it every re-import would add
+    # duplicate rows, so fail loudly instead of silently writing NULLs.
+    if id_column is None:
+        raise RuntimeError(
+            f"Natura {subtype} layer has no site code column. "
+            f"Available columns: {list(gdf.columns)}"
+        )
+
+    if gdf[id_column].isna().any():
+        raise RuntimeError(f"Natura {subtype} layer has features without a site code.")
 
     cleaned = gpd.GeoDataFrame(
         {
-            "source_name": "syke_natura2000",
+            "source_name": SOURCE_NAME,
             "feature_type": "natura",
             "feature_subtype": subtype,
             "name": gdf[name_column] if name_column else None,
             "legal_status": "Natura 2000",
-            "source_identifier": gdf[id_column] if id_column else None,
+            "source_identifier": gdf[id_column],
             "geometry": gdf.geometry,
         },
         geometry="geometry",
@@ -88,18 +103,20 @@ def import_natura_from_wfs(replace: bool = False) -> None:
     if replace:
         delete_source_rows(
             table="nature_features",
-            source_name="syke_natura2000",
+            source_name=SOURCE_NAME,
             schema="core",
         )
 
-    write_gdf_to_postgis(
+    # feature_subtype is part of the key: one site can be both SAC and SPA
+    # under the same site code.
+    written = upsert_gdf_to_postgis(
         natura,
         table="nature_features",
+        conflict_columns=["source_name", "feature_subtype", "source_identifier"],
         schema="core",
-        if_exists="append",
     )
 
-    print(f"Imported {len(natura)} Natura features into core.nature_features")
+    print(f"Imported {written} Natura features into core.nature_features")
 
 
 if __name__ == "__main__":

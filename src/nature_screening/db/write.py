@@ -6,25 +6,6 @@ from sqlalchemy.dialects.postgresql import insert as pg_insert
 from nature_screening.db.connection import get_engine
 
 
-def write_gdf_to_postgis(
-    gdf: gpd.GeoDataFrame,
-    table: str,
-    schema: str = "core",
-    if_exists: str = "append",
-) -> None:
-    engine = get_engine()
-
-    gdf_to_write = gdf.rename_geometry("geom")
-
-    gdf_to_write.to_postgis(
-        name=table,
-        schema=schema,
-        con=engine,
-        if_exists=if_exists,
-        index=False,
-    )
-
-
 def upsert_gdf_to_postgis(
     gdf: gpd.GeoDataFrame,
     table: str,

@@ -1,6 +1,7 @@
 from pathlib import Path
 
 from fastapi import FastAPI, HTTPException
+from fastapi.middleware.gzip import GZipMiddleware
 from fastapi.staticfiles import StaticFiles
 
 from nature_screening.analysis.analysis import analyze_parcel
@@ -13,7 +14,12 @@ from nature_screening.etl.ensure_coverage import (
 )
 from nature_screening.etl.import_parcels import normalize_property_id
 
-app = FastAPI(title="Parcel Nature Screening API")
+app = FastAPI(
+    title="Parcel Nature Screening API",
+    swagger_ui_parameters={"syntaxHighlight": False},
+)
+
+app.add_middleware(GZipMiddleware, minimum_size=1000)
 
 
 @app.get("/health")

@@ -6,9 +6,9 @@ from sqlalchemy import text
 
 from nature_screening.db.connection import get_engine
 
-# Matches the >5000m cutoff in scoring.score_natura_distance(), beyond which
-# proximity to a Natura area no longer earns points.
 NATURA_DISTANCE_SCORING_CUTOFF_M = 5000
+MAP_COORDINATE_DECIMALS = 6
+NATURA_MAP_SIMPLIFY_TOLERANCE_M = 5
 
 # Finnish-only label lookup for Metsakeskus's coded fields, extracted from
 # their published WFS stand/habitat code list (CC BY 4.0):
@@ -35,7 +35,7 @@ def _code_label(field: str, code) -> str | None:
 
 def get_parcel_geometry_geojson(property_id: str) -> dict | None:
     query = text("""
-        SELECT ST_AsGeoJSON(ST_Transform(geom, 4326)) AS geometry
+        SELECT ST_AsGeoJSON(ST_Transform(geom, 4326), :decimals) AS geometry
         FROM core.parcels
         WHERE property_id = :property_id
         LIMIT 1
@@ -44,7 +44,9 @@ def get_parcel_geometry_geojson(property_id: str) -> dict | None:
     engine = get_engine()
 
     with engine.connect() as connection:
-        result = connection.execute(query, {"property_id": property_id}).scalar()
+        result = connection.execute(
+            query, {"property_id": property_id, "decimals": MAP_COORDINATE_DECIMALS}
+        ).scalar()
 
     if result is None:
         return None
@@ -65,7 +67,10 @@ def get_natura_features_geojson(property_id: str) -> list[dict]:
             nf.name,
             nf.feature_subtype,
             ST_Intersects(p.geom, nf.geom) AS overlaps,
-            ST_AsGeoJSON(ST_Transform(nf.geom, 4326)) AS geometry
+            ST_AsGeoJSON(
+                ST_Transform(ST_SimplifyPreserveTopology(nf.geom, :simplify_m), 4326),
+                :decimals
+            ) AS geometry
         FROM core.parcels p
         JOIN core.nature_features nf
         ON ST_DWithin(p.geom, nf.geom, :max_distance_m)
@@ -76,10 +81,19 @@ def get_natura_features_geojson(property_id: str) -> list[dict]:
     engine = get_engine()
 
     with engine.connect() as connection:
-        rows = connection.execute(
-            query,
-            {"property_id": property_id, "max_distance_m": NATURA_DISTANCE_SCORING_CUTOFF_M},
-        ).mappings().all()
+        rows = (
+            connection.execute(
+                query,
+                {
+                    "property_id": property_id,
+                    "max_distance_m": NATURA_DISTANCE_SCORING_CUTOFF_M,
+                    "simplify_m": NATURA_MAP_SIMPLIFY_TOLERANCE_M,
+                    "decimals": MAP_COORDINATE_DECIMALS,
+                },
+            )
+            .mappings()
+            .all()
+        )
 
     return [
         {
@@ -112,7 +126,7 @@ def get_forest_stand_features_geojson(property_id: str) -> list[dict]:
             fs.development_class,
             fs.drainage_state,
             fs.special_feature,
-            ST_AsGeoJSON(ST_Transform(fs.geom, 4326)) AS geometry
+            ST_AsGeoJSON(ST_Transform(fs.geom, 4326), :decimals) AS geometry
         FROM core.parcels p
         JOIN core.forest_stand_features fs
         ON ST_Intersects(p.geom, fs.geom)
@@ -128,7 +142,13 @@ def get_forest_stand_features_geojson(property_id: str) -> list[dict]:
     engine = get_engine()
 
     with engine.connect() as connection:
-        rows = connection.execute(query, {"property_id": property_id}).mappings().all()
+        rows = (
+            connection.execute(
+                query, {"property_id": property_id, "decimals": MAP_COORDINATE_DECIMALS}
+            )
+            .mappings()
+            .all()
+        )
 
     def age_tier(mean_age: float | None) -> str | None:
         if mean_age is None:
@@ -172,7 +192,7 @@ def get_special_habitat_features_geojson(property_id: str) -> list[dict]:
             sh.cutting_restriction,
             sh.silviculture_restriction,
             sh.development_class,
-            ST_AsGeoJSON(ST_Transform(sh.geom, 4326)) AS geometry
+            ST_AsGeoJSON(ST_Transform(sh.geom, 4326), :decimals) AS geometry
         FROM core.parcels p
         JOIN core.special_habitat_features sh
         ON ST_Intersects(p.geom, sh.geom)
@@ -183,7 +203,13 @@ def get_special_habitat_features_geojson(property_id: str) -> list[dict]:
     engine = get_engine()
 
     with engine.connect() as connection:
-        rows = connection.execute(query, {"property_id": property_id}).mappings().all()
+        rows = (
+            connection.execute(
+                query, {"property_id": property_id, "decimals": MAP_COORDINATE_DECIMALS}
+            )
+            .mappings()
+            .all()
+        )
 
     return [
         {
