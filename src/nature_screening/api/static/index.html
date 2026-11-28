@@ -2,65 +2,173 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Parcel Nature Screening</title>
 <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css"
   integrity="sha256-p4NxAoJBhIIN+hmNHrzRCf9tD/miZyoHS5obTRR9BMY=" crossorigin="">
 <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"
   integrity="sha256-20nQCchB9co0qIjJZRGuk2/Z9VM+kNiyxNV1lvTlZBo=" crossorigin=""></script>
 <style>
-  body { font-family: system-ui, sans-serif; max-width: 640px; margin: 2rem auto; padding: 0 1rem; }
-  h1 { font-size: 1.4rem; }
-  form { display: flex; gap: 0.5rem; margin-bottom: 1.5rem; }
-  input { flex: 1; padding: 0.5rem; font-size: 1rem; }
-  button { padding: 0.5rem 1rem; font-size: 1rem; cursor: pointer; }
-  #status { color: #555; }
-  #error { color: #b00020; }
-  table { width: 100%; border-collapse: collapse; margin-top: 1rem; }
-  th, td { text-align: left; padding: 0.4rem; border-bottom: 1px solid #ddd; }
-  .score-box { padding: 1rem; border-radius: 6px; background: #f0f4f0; margin-bottom: 1rem; }
-  .score-box .score-row { display: flex; justify-content: space-between; align-items: baseline; }
-  .score-box .score { font-size: 2rem; font-weight: bold; }
-  .score-box .class { font-size: 1.1rem; font-weight: 600; }
-  h2 { font-size: 1.1rem; margin-top: 1.5rem; }
-  ul.no-points { padding-left: 1.2rem; color: #555; }
-  ul.no-points li { margin-bottom: 0.3rem; }
-  #map { height: 400px; border-radius: 6px; margin-bottom: 0.5rem; display: none; }
-  #legend { display: none; flex-wrap: wrap; gap: 0.6rem 1rem; margin-bottom: 1rem; font-size: 0.85rem; }
-  #legend .item { display: flex; align-items: center; gap: 0.4rem; }
-  #legend .swatch { width: 0.9rem; height: 0.9rem; border-radius: 2px; flex-shrink: 0; }
+  :root {
+    color-scheme: light;
+    --bg: #f5f6f3;
+    --surface: #ffffff;
+    --fg: #1f2622;
+    --muted: #5f6b64;
+    --line: #dde2dc;
+    --accent: #2f6f4e;
+    --error: #b3261e;
+
+    /* Map colours. Natura and forest data use clearly different hue
+       families so the two sources never read as one. */
+    --parcel: #c62828;
+    --natura: #2e7d32;
+    --natura-fill: #66bb6a;
+    --old-forest: #5d4037;
+    --mature-forest: #b39b8e;
+    --mire: #3f7fbf;
+    --uneven: #b5b82b;
+    --special-feature: #ef8a17;
+    --habitat: #8e44ad;
+
+    --radius: 8px;
+    font-family: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: var(--bg); color: var(--fg); line-height: 1.5; }
+  main { max-width: 1040px; margin: 0 auto; padding: 2rem 1rem 3rem; display: grid; gap: 1.25rem; }
+
+  header h1 { margin: 0; font-size: 1.6rem; letter-spacing: -0.01em; }
+  header p { margin: 0.25rem 0 0; color: var(--muted); }
+
+  form { display: flex; gap: 0.5rem; }
+  #property-id {
+    flex: 1; min-width: 0; padding: 0.65rem 0.8rem; font-size: 1rem;
+    border: 1px solid var(--line); border-radius: var(--radius); background: var(--surface);
+    font-variant-numeric: tabular-nums;
+  }
+  #property-id:focus-visible, button:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+  button {
+    padding: 0.65rem 1.2rem; font-size: 1rem; font-weight: 600; cursor: pointer;
+    border: 0; border-radius: var(--radius); background: var(--accent); color: #fff;
+  }
+  button:disabled { opacity: 0.6; cursor: progress; }
+
+  #status { margin: 0; color: var(--muted); }
+  #error { margin: 0; color: var(--error); }
+  #status:empty, #error:empty { display: none; }
+
+  .card { background: var(--surface); border: 1px solid var(--line); border-radius: var(--radius); }
+
+  /* Summary */
+  .summary { padding: 1.25rem 1.5rem; display: grid; gap: 0.9rem; }
+  .summary-top { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: baseline; gap: 0.5rem 1rem; }
+  .score { font-size: 2.4rem; font-weight: 700; line-height: 1; font-variant-numeric: tabular-nums; }
+  .score small { font-size: 1rem; font-weight: 500; color: var(--muted); }
+  .score-label { color: var(--muted); font-size: 0.9rem; margin-bottom: 0.3rem; }
+  .pill { display: inline-block; padding: 0.25rem 0.75rem; border-radius: 999px; font-weight: 600; font-size: 0.9rem; }
+  .pill.low { background: #eceeea; color: #4a524d; }
+  .pill.moderate { background: #fbefd5; color: #7a5200; }
+  .pill.high { background: #dcefe1; color: #1e6b3a; }
+  .pill.very_high { background: #1e6b3a; color: #fff; }
+  .bar { height: 8px; border-radius: 4px; background: #eceeea; overflow: hidden; }
+  .bar span { display: block; height: 100%; background: var(--accent); border-radius: 4px; }
+  .facts { display: flex; flex-wrap: wrap; gap: 0.25rem 1.5rem; color: var(--muted); font-size: 0.92rem; }
+  .facts b { color: var(--fg); font-weight: 600; }
+
+  /* Map */
+  .map-card { overflow: hidden; }
+  #map { height: 480px; }
+  #map .leaflet-tile-pane { filter: grayscale(1) contrast(0.85) brightness(1.08); }
+  .legend { display: grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); gap: 1rem 1.5rem; padding: 1rem 1.25rem; border-top: 1px solid var(--line); }
+  .legend h3 { margin: 0 0 0.4rem; font-size: 0.78rem; text-transform: uppercase; letter-spacing: 0.06em; color: var(--muted); }
+  .legend h3 span { text-transform: none; letter-spacing: 0; font-weight: 400; }
+  .legend label { display: flex; align-items: center; gap: 0.5rem; font-size: 0.9rem; padding: 0.15rem 0; cursor: pointer; }
+  .legend label.empty { color: #9aa39d; cursor: default; }
+  .legend .count { margin-left: auto; color: var(--muted); font-variant-numeric: tabular-nums; font-size: 0.82rem; }
+  .legend .note { margin: 0.3rem 0 0; font-size: 0.8rem; color: var(--muted); }
+  .swatch { width: 1rem; height: 1rem; border-radius: 3px; flex-shrink: 0; }
+  .legend input { margin: 0; accent-color: var(--accent); }
+
+  /* Indicator groups */
+  .groups { display: grid; grid-template-columns: repeat(auto-fit, minmax(320px, 1fr)); gap: 1.25rem; align-items: start; }
+  .group { padding: 1.1rem 1.25rem; }
+  .group-head { display: flex; justify-content: space-between; align-items: baseline; gap: 1rem; margin-bottom: 0.2rem; }
+  .group h2 { margin: 0; font-size: 1.1rem; }
+  .group-points { font-weight: 600; font-variant-numeric: tabular-nums; }
+  .group .source { margin: 0 0 0.6rem; font-size: 0.85rem; color: var(--muted); }
+  .subhead { margin: 0.9rem 0 0.1rem; font-size: 0.78rem; text-transform: uppercase; letter-spacing: 0.06em; color: var(--muted); }
+  .indicator { display: grid; grid-template-columns: 1fr auto; gap: 0.1rem 1rem; padding: 0.7rem 0; border-top: 1px solid var(--line); }
+  .indicator:first-of-type { border-top: 0; }
+  .indicator .title { font-weight: 600; }
+  .indicator .reason { grid-column: 1; color: var(--muted); font-size: 0.9rem; }
+  .indicator .value { grid-column: 1; font-size: 0.9rem; font-variant-numeric: tabular-nums; }
+  .points { grid-row: 1 / span 3; grid-column: 2; align-self: start; font-weight: 700; font-variant-numeric: tabular-nums; padding: 0.15rem 0.6rem; border-radius: 6px; background: #dcefe1; color: #1e6b3a; white-space: nowrap; }
+  .points.zero { background: #eceeea; color: #7a837d; font-weight: 600; }
+
+  .disclaimer { margin: 0; font-size: 0.85rem; color: var(--muted); }
+
+  .leaflet-popup-content { font-size: 0.9rem; line-height: 1.45; }
+  .leaflet-popup-content .muted { color: var(--muted); }
+
+  @media (max-width: 560px) {
+    #map { height: 360px; }
+    .score { font-size: 2rem; }
+  }
 </style>
 </head>
 <body>
+<main>
+  <header>
+    <h1>Parcel Nature Screening</h1>
+    <p>Preliminary biodiversity screening of a Finnish property, from Natura 2000 and Finnish Forest Centre data.</p>
+  </header>
 
-<h1>Parcel Nature Screening</h1>
+  <form id="lookup-form">
+    <input id="property-id" type="text" placeholder="Property ID, e.g. 091-403-0063-0091" aria-label="Property ID" required>
+    <button id="submit" type="submit">Analyze</button>
+  </form>
 
-<form id="lookup-form">
-  <input id="property-id" type="text" placeholder="e.g. 091-403-0063-0091" required>
-  <button type="submit">Analyze</button>
-</form>
+  <p id="status"></p>
+  <p id="error"></p>
 
-<p id="status"></p>
-<p id="error"></p>
-<div id="map"></div>
-<div id="legend"></div>
-<div id="result"></div>
+  <div id="summary"></div>
+
+  <section class="card map-card" id="map-card" hidden>
+    <div id="map"></div>
+    <div class="legend" id="legend"></div>
+  </section>
+
+  <div id="groups"></div>
+</main>
 
 <script>
 const form = document.getElementById("lookup-form");
+const submitBtn = document.getElementById("submit");
 const statusEl = document.getElementById("status");
 const errorEl = document.getElementById("error");
-const resultEl = document.getElementById("result");
+const summaryEl = document.getElementById("summary");
+const groupsEl = document.getElementById("groups");
+const mapCard = document.getElementById("map-card");
 
-let map;
-let mapLayers = [];
+const css = (name) => getComputedStyle(document.documentElement).getPropertyValue(name).trim();
+
+function esc(value) {
+  return String(value ?? "").replace(/[&<>"']/g, (c) => ({
+    "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;",
+  })[c]);
+}
 
 form.addEventListener("submit", async (event) => {
   event.preventDefault();
 
   const propertyId = document.getElementById("property-id").value.trim();
-  statusEl.textContent = "Loading — this can take a while the first time a new area is fetched...";
+  statusEl.textContent = "Analyzing… the first lookup in a new area can take a while, since its data is fetched first.";
   errorEl.textContent = "";
-  resultEl.innerHTML = "";
+  summaryEl.innerHTML = "";
+  groupsEl.innerHTML = "";
+  mapCard.hidden = true;
+  submitBtn.disabled = true;
 
   try {
     const response = await fetch(`/parcels/${encodeURIComponent(propertyId)}/analysis`);
@@ -72,7 +180,8 @@ form.addEventListener("submit", async (event) => {
 
     const data = await response.json();
     statusEl.textContent = "";
-    resultEl.innerHTML = renderResult(data);
+    summaryEl.innerHTML = renderSummary(data);
+    groupsEl.innerHTML = renderGroups(data);
 
     // Non-fatal: the analysis result is already shown, so a map failure
     // shouldn't hide it or surface as the user-facing error.
@@ -87,199 +196,328 @@ form.addEventListener("submit", async (event) => {
   } catch (err) {
     statusEl.textContent = "";
     errorEl.textContent = err.message;
+  } finally {
+    submitBtn.disabled = false;
   }
 });
 
-// Order matters: first matching condition wins when a stand qualifies for
-// more than one reason, so it's listed roughly by scoring.py's own point
-// values (score_forest_age's 20 / score_special_feature's 20 down to
-// score_forest_age's 10 for a merely mature stand).
-const FOREST_STAND_REASONS = [
+/* ---------- Result: summary and indicator groups ---------- */
+
+const CLASS_LABELS = {
+  low: "Low",
+  moderate: "Moderate",
+  high: "High",
+  very_high: "Very high",
+};
+
+// Plain-language names for scoring.py's indicators, grouped by data source.
+// Order within a group is the order shown.
+const INDICATOR_GROUPS = [
   {
-    key: "old_forest",
-    matches: (p) => p.age_tier === "old",
-    label: "Forest older than 100 years",
-    color: "#4e342e",
-    fillColor: "#6d4c41",
+    key: "natura",
+    title: "Natura 2000",
+    source: "Protected areas · Finnish Environment Institute (SYKE)",
+    sections: [
+      {
+        indicators: {
+          natura_overlap: "Overlap with a Natura 2000 area",
+          natura_distance: "Distance to the nearest Natura 2000 area",
+        },
+      },
+    ],
   },
   {
-    key: "special_feature",
-    matches: (p) => p.has_special_feature,
-    label: "Special habitat feature",
-    color: "#e65100",
-    fillColor: "#ff9800",
-  },
-  {
-    key: "natural_mire",
-    matches: (p) => p.is_natural_mire,
-    label: "Natural mire",
-    color: "#00695c",
-    fillColor: "#26a69a",
-  },
-  {
-    key: "uneven_aged",
-    matches: (p) => p.development_class === "ER",
-    label: "Uneven-aged structure",
-    color: "#827717",
-    fillColor: "#c0ca33",
-  },
-  {
-    key: "mature_forest",
-    matches: (p) => p.age_tier === "mid",
-    label: "Forest 60-100 years old",
-    color: "#795548",
-    fillColor: "#a1887f",
+    key: "forest",
+    title: "Forest data",
+    source: "Forest stands and habitats · Finnish Forest Centre (Metsäkeskus)",
+    sections: [
+      {
+        title: "Forest stands",
+        indicators: {
+          forest_age: "Old forest",
+          natural_mire: "Natural, undrained mire",
+          uneven_aged_structure: "Uneven-aged forest",
+          special_feature: "Stand with a special feature",
+        },
+      },
+      {
+        title: "Habitats of special importance",
+        indicators: {
+          special_habitat_overlap: "Habitat area on the parcel",
+          special_habitat_diversity: "Number of separate habitats",
+        },
+      },
+    ],
   },
 ];
 
-function forestStandReasons(properties) {
-  return FOREST_STAND_REASONS.filter((r) => r.matches(properties)).map((r) =>
-    r.key === "special_feature" && properties.special_feature_label
-      ? `${r.label}: ${properties.special_feature_label}`
-      : r.label
+function formatNumber(value, maxDecimals) {
+  return Number(value).toLocaleString("en-US", { maximumFractionDigits: maxDecimals });
+}
+
+function formatValue(item) {
+  const { value, unit } = item;
+
+  if (value === null || value === undefined) return "No data";
+  if (value === true) return "Found";
+  if (value === false) return "None found";
+
+  switch (unit) {
+    case "m":
+      return value >= 1000 ? `${formatNumber(value / 1000, 1)} km` : `${formatNumber(value, 0)} m`;
+    case "ha":
+      return `${formatNumber(value, value >= 10 ? 0 : value >= 1 ? 1 : 2)} ha`;
+    case "years":
+      return `Oldest stand ${value} years`;
+    case "areas":
+      return `${value} ${value === 1 ? "habitat" : "habitats"}`;
+    default:
+      return `${value}${unit ? ` ${unit}` : ""}`;
+  }
+}
+
+function renderSummary(data) {
+  const score = data.biodiversity_potential.score;
+  const cls = data.biodiversity_potential.class;
+
+  return `
+    <section class="card summary">
+      <div class="summary-top">
+        <div>
+          <div class="score-label">Biodiversity potential</div>
+          <div class="score">${formatNumber(score, 1)} <small>/ 100</small></div>
+        </div>
+        <span class="pill ${esc(cls)}">${esc(CLASS_LABELS[cls] ?? cls)}</span>
+      </div>
+      <div class="bar" aria-hidden="true"><span style="width:${Math.max(0, Math.min(100, score))}%"></span></div>
+      <div class="facts">
+        <span>Property <b>${esc(data.property_id)}</b></span>
+        <span>Area <b>${formatNumber(data.parcel.area_ha, data.parcel.area_ha >= 10 ? 1 : 2)} ha</b></span>
+        <span>Municipality <b>${esc(data.parcel.municipality_code)}</b></span>
+      </div>
+    </section>`;
+}
+
+function renderGroups(data) {
+  // evidence = indicators that scored, no_points_evidence = those that didn't.
+  const byIndicator = {};
+  (data.evidence || []).forEach((e) => (byIndicator[e.indicator] = e));
+  (data.no_points_evidence || []).forEach((e) => (byIndicator[e.indicator] = { ...e, points: 0 }));
+
+  const cards = INDICATOR_GROUPS.map((group) => {
+    let groupPoints = 0;
+
+    const sectionsHtml = group.sections
+      .map((section) => {
+        const rows = Object.entries(section.indicators)
+          .filter(([key]) => byIndicator[key])
+          .map(([key, title]) => {
+            const item = byIndicator[key];
+            groupPoints += item.points;
+            const scored = item.points > 0;
+            return `
+              <div class="indicator">
+                <span class="title">${esc(title)}</span>
+                <span class="points ${scored ? "" : "zero"}">${scored ? `+${formatNumber(item.points, 1)}` : "0"}</span>
+                <span class="value">${esc(formatValue(item))}</span>
+                <span class="reason">${esc(item.reason)}</span>
+              </div>`;
+          })
+          .join("");
+
+        if (!rows) return "";
+        return (section.title ? `<div class="subhead">${esc(section.title)}</div>` : "") + rows;
+      })
+      .join("");
+
+    const extra = group.key === "natura" ? naturaFacts(data.indicators) : "";
+
+    return `
+      <section class="card group">
+        <div class="group-head">
+          <h2>${esc(group.title)}</h2>
+          <span class="group-points">${formatNumber(groupPoints, 1)} pts</span>
+        </div>
+        <p class="source">${esc(group.source)}</p>
+        ${extra}
+        ${sectionsHtml || `<p class="reason">No indicators.</p>`}
+      </section>`;
+  }).join("");
+
+  return `
+    <div class="groups">${cards}</div>
+    <p class="disclaimer" style="margin-top:1.25rem">${esc(data.disclaimer)}</p>`;
+}
+
+function naturaFacts(indicators) {
+  if (!indicators || !indicators.nearest_natura_name) return "";
+  const type = NATURA_TYPES[indicators.nearest_natura_type];
+  return `
+    <p class="source" style="color:var(--fg)">
+      Nearest area: <b>${esc(indicators.nearest_natura_name)}</b>${type ? ` · ${esc(type)}` : ""}
+    </p>`;
+}
+
+/* ---------- Map ---------- */
+
+const NATURA_TYPES = {
+  SAC: "Special Area of Conservation (Habitats Directive)",
+  SCI: "Site of Community Importance (Habitats Directive)",
+  SPA: "Special Protection Area (Birds Directive)",
+};
+
+// A stand can qualify for several reasons; it is drawn in the colour of the
+// first match, so the order follows scoring.py's points (highest first).
+const FOREST_STAND_REASONS = [
+  { key: "old_forest", label: "Forest older than 100 years", color: "--old-forest", matches: (p) => p.age_tier === "old" },
+  { key: "special_feature", label: "Stand with a special feature", color: "--special-feature", matches: (p) => p.has_special_feature },
+  { key: "natural_mire", label: "Natural mire", color: "--mire", matches: (p) => p.is_natural_mire },
+  { key: "uneven_aged", label: "Uneven-aged forest", color: "--uneven", matches: (p) => p.development_class === "ER" },
+  { key: "mature_forest", label: "Forest 60–100 years old", color: "--mature-forest", matches: (p) => p.age_tier === "mid" },
+];
+
+function forestStandReasons(p) {
+  return FOREST_STAND_REASONS.filter((r) => r.matches(p)).map((r) =>
+    r.key === "special_feature" && p.special_feature_label ? `${r.label}: ${p.special_feature_label}` : r.label
   );
 }
 
-function forestStandStyle(properties) {
-  const primary = FOREST_STAND_REASONS.find((r) => r.matches(properties));
-  return {
-    color: primary.color,
-    weight: 1,
-    fillColor: primary.fillColor,
-    fillOpacity: 0.4,
-  };
+function polygonStyle(colorVar, fillOpacity = 0.45) {
+  const color = css(colorVar);
+  return { color, weight: 1.5, fillColor: color, fillOpacity };
 }
 
-const MAP_LEGEND_ITEMS = [
-  { label: "Parcel boundary", color: "#c62828", outline: true },
-  { label: "Natura 2000 (overlapping)", color: "#66bb6a" },
-  { label: "Natura 2000 (nearby)", color: "#66bb6a", dashed: true },
-  ...FOREST_STAND_REASONS.map((r) => ({ label: r.label, color: r.fillColor })),
-  { label: "Special habitat", color: "#ab47bc" },
-];
-
-function renderLegend() {
-  const legendEl = document.getElementById("legend");
-  legendEl.style.display = "flex";
-  legendEl.innerHTML = MAP_LEGEND_ITEMS.map(
-    (item) => `
-      <span class="item">
-        <span class="swatch" style="background:${item.color};${
-      item.outline
-        ? `background:transparent;border:2px solid ${item.color};`
-        : item.dashed
-        ? "border:1px dashed #333;background:transparent;"
-        : ""
-    }"></span>
-        ${item.label}
-      </span>`
-  ).join("");
-}
+let map;
+let overlayLayers = {};
 
 function renderMap(mapData) {
-  const mapEl = document.getElementById("map");
-  mapEl.style.display = "block";
-  renderLegend();
+  mapCard.hidden = false;
 
   if (!map) {
-    map = L.map("map");
-    L.tileLayer("https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png", {
-      attribution: "&copy; OpenStreetMap contributors",
+    map = L.map("map", { scrollWheelZoom: false });
+    // Standard OSM tiles, faded to greyscale in CSS (.leaflet-tile-pane):
+    // OSM paints forests green, which hid the green Natura layer.
+    L.tileLayer("https://tile.openstreetmap.org/{z}/{x}/{y}.png", {
+      attribution: '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors',
       maxZoom: 19,
     }).addTo(map);
   }
 
-  mapLayers.forEach((layer) => map.removeLayer(layer));
-  mapLayers = [];
+  Object.values(overlayLayers).forEach((layer) => map.removeLayer(layer));
+  overlayLayers = {};
 
-  const parcelLayer = L.geoJSON(mapData.parcel, {
-    style: { color: "#c62828", weight: 3, fillOpacity: 0 },
-  }).addTo(map);
-
-  const naturaLayer = L.geoJSON(mapData.layers.natura, {
-    style: (feature) => ({
-      color: "#2e7d32",
-      weight: 1,
-      fillColor: "#66bb6a",
-      fillOpacity: feature.properties.overlaps ? 0.4 : 0.1,
-      dashArray: feature.properties.overlaps ? null : "6 4",
-    }),
+  // Natura: one style for every area. Whether an area overlaps the parcel is
+  // visible on the map itself; the popup also says so.
+  overlayLayers.natura = L.geoJSON(mapData.layers.natura, {
+    style: { ...polygonStyle("--natura-fill", 0.28), color: css("--natura"), weight: 2 },
     onEachFeature: (feature, layer) => {
       const p = feature.properties;
       layer.bindPopup(
-        `<strong>${p.name || "Natura area"}</strong><br>${p.subtype ?? ""}` +
-          (p.overlaps ? "" : "<br><em>Nearby, not overlapping</em>")
+        `<strong>${esc(p.name || "Natura 2000 area")}</strong><br>` +
+          `<span class="muted">${esc(NATURA_TYPES[p.subtype] ?? p.subtype ?? "")}</span><br>` +
+          (p.overlaps ? "Overlaps the parcel" : "Outside the parcel")
       );
     },
-  }).addTo(map);
+  });
 
-  const forestStandLayer = L.geoJSON(mapData.layers.forest_stands, {
-    style: (feature) => forestStandStyle(feature.properties),
-    onEachFeature: (feature, layer) => {
-      const p = feature.properties;
-      const reasons = forestStandReasons(p);
-      layer.bindPopup(`Forest stand<br>${reasons.join("<br>")}`);
-    },
-  }).addTo(map);
+  // Forest stands: one layer per reason, so each can be toggled separately.
+  FOREST_STAND_REASONS.forEach((reason) => {
+    overlayLayers[reason.key] = L.geoJSON(mapData.layers.forest_stands, {
+      filter: (feature) => FOREST_STAND_REASONS.find((r) => r.matches(feature.properties)) === reason,
+      style: polygonStyle(reason.color),
+      onEachFeature: (feature, layer) => {
+        const p = feature.properties;
+        layer.bindPopup(
+          `<strong>Forest stand</strong><br>${forestStandReasons(p).map(esc).join("<br>")}` +
+            (p.development_class_label ? `<br><span class="muted">${esc(p.development_class_label)}</span>` : "")
+        );
+      },
+    });
+  });
 
-  const specialHabitatLayer = L.geoJSON(mapData.layers.special_habitats, {
-    style: { color: "#6a1b9a", weight: 1, fillColor: "#ab47bc", fillOpacity: 0.4 },
+  overlayLayers.habitat = L.geoJSON(mapData.layers.special_habitats, {
+    style: polygonStyle("--habitat", 0.5),
     onEachFeature: (feature, layer) => {
       const p = feature.properties;
       layer.bindPopup(
-        `<strong>${p.special_feature_label ?? "Special habitat"}</strong><br>` +
-          `Development class: ${p.development_class_label ?? "?"}` +
-          (p.cutting_restriction_label ? `<br>${p.cutting_restriction_label}` : "") +
-          (p.silviculture_restriction_label ? `<br>${p.silviculture_restriction_label}` : "")
+        `<strong>${esc(p.special_feature_label ?? "Habitat of special importance")}</strong><br>` +
+          `<span class="muted">Habitat of special importance</span>` +
+          (p.development_class_label ? `<br>${esc(p.development_class_label)}` : "") +
+          (p.cutting_restriction_label ? `<br>${esc(p.cutting_restriction_label)}` : "") +
+          (p.silviculture_restriction_label ? `<br>${esc(p.silviculture_restriction_label)}` : "")
       );
     },
-  }).addTo(map);
+  });
 
-  mapLayers = [parcelLayer, naturaLayer, forestStandLayer, specialHabitatLayer];
+  overlayLayers.parcel = L.geoJSON(mapData.parcel, {
+    style: { color: css("--parcel"), weight: 3, fillOpacity: 0 },
+    interactive: false,
+  });
 
-  map.fitBounds(parcelLayer.getBounds(), { maxZoom: 17 });
+  renderLegend();
+  redrawLayers();
+  // The card was hidden while the map was created; recompute its size first.
+  map.invalidateSize();
+  map.fitBounds(overlayLayers.parcel.getBounds(), { maxZoom: 17, padding: [20, 20] });
 }
 
-function renderResult(data) {
-  const evidenceRows = data.evidence
-    .map(
-      (e) => `
-        <tr>
-          <td>${e.indicator}</td>
-          <td>${e.points}</td>
-          <td>${e.reason}</td>
-          <td>${e.value ?? ""} ${e.unit ?? ""}</td>
-        </tr>`
-    )
-    .join("");
+// Natura at the bottom, forest data above, parcel outline on top. Re-adding
+// in this order after every toggle keeps a re-enabled layer from being drawn
+// over the others.
+const DRAW_ORDER = ["natura", ...FOREST_STAND_REASONS.map((r) => r.key), "habitat", "parcel"];
 
-  const noPointsItems = (data.no_points_evidence || [])
-    .map((e) => `<li>${e.reason}</li>`)
-    .join("");
+function redrawLayers() {
+  const legendEl = document.getElementById("legend");
+  DRAW_ORDER.forEach((key) => {
+    const layer = overlayLayers[key];
+    const input = legendEl.querySelector(`input[data-layer="${key}"]`);
+    map.removeLayer(layer);
+    if (!input || input.checked) layer.addTo(map);
+  });
+}
 
+function legendItem(key, label, swatchStyle) {
+  const layer = overlayLayers[key];
+  const count = key === "parcel" ? null : layer.getLayers().length;
+  const empty = count === 0;
   return `
-    <div class="score-box">
-      <div class="score-row">
-        <span class="score">${data.biodiversity_potential.score} / 100</span>
-        <span class="class">${data.biodiversity_potential.class}</span>
-      </div>
-      <div>${data.parcel.area_ha} ha · municipality ${data.parcel.municipality_code}</div>
+    <label class="${empty ? "empty" : ""}">
+      <input type="checkbox" data-layer="${key}" ${empty ? "disabled" : "checked"}>
+      <span class="swatch" style="${swatchStyle}"></span>
+      ${esc(label)}
+      ${count === null ? "" : `<span class="count">${count}</span>`}
+    </label>`;
+}
+
+function fillSwatch(colorVar, borderVar = colorVar, opacity = 0.6) {
+  const fill = css(colorVar);
+  return `background:color-mix(in srgb, ${fill} ${opacity * 100}%, transparent);border:1.5px solid ${css(borderVar)}`;
+}
+
+function renderLegend() {
+  const legendEl = document.getElementById("legend");
+  legendEl.innerHTML = `
+    <div>
+      <h3>Parcel</h3>
+      ${legendItem("parcel", "Parcel boundary", `border:3px solid ${css("--parcel")}`)}
+      <h3 style="margin-top:0.9rem">Natura 2000 <span>· SYKE</span></h3>
+      ${legendItem("natura", "Natura 2000 area", fillSwatch("--natura-fill", "--natura", 0.4))}
+      <p class="note">Areas within 5 km of the parcel are shown.</p>
     </div>
-    <table>
-      <thead>
-        <tr><th>Indicator</th><th>Points</th><th>Reason</th><th>Value</th></tr>
-      </thead>
-      <tbody>${evidenceRows || "<tr><td colspan=4>No scoring evidence.</td></tr>"}</tbody>
-    </table>
-    ${
-      noPointsItems
-        ? `<h2>No points from</h2><ul class="no-points">${noPointsItems}</ul>`
-        : ""
-    }
-    <p><em>${data.disclaimer}</em></p>
-  `;
+    <div>
+      <h3>Forest stands <span>· Metsäkeskus</span></h3>
+      ${FOREST_STAND_REASONS.map((r) => legendItem(r.key, r.label, fillSwatch(r.color))).join("")}
+      <p class="note">Only stands that affect the score are drawn.</p>
+    </div>
+    <div>
+      <h3>Habitats <span>· Metsäkeskus</span></h3>
+      ${legendItem("habitat", "Habitat of special importance", fillSwatch("--habitat"))}
+    </div>`;
+
+  legendEl.querySelectorAll("input[data-layer]").forEach((input) => {
+    input.addEventListener("change", redrawLayers);
+  });
 }
 </script>
-
 </body>
 </html>
